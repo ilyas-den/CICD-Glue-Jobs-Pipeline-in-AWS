@@ -1,0 +1,55 @@
+# AWS Glue Job Configuration Template
+# This file contains the configuration parameters for the Glue job
+
+job_name: "${DATABASE_NAME}.${TABLE_NAME}"
+
+job_properties:
+  glue_version: "5.0"
+  role: "arn:aws:iam::${AWS_ACCOUNT_ID}:role/AWSGlueServiceRole"
+  script_location: "s3://aws-glue-assets-${AWS_ACCOUNT_ID}-ap-southeast-3/scripts/${DATABASE_NAME}.${TABLE_NAME}.py"
+  
+  worker_type: "G.1X"
+  number_of_workers: 2
+  max_retries: 0
+  timeout: 480
+  max_concurrent_runs: 1
+  
+  # JDBC Connection
+  connections:
+    - "${JDBC_CONNECTION_NAME}"   # Change to specific connection name
+  
+  tags:
+    Environment: "${ENVIRONMENT}"
+    BU: "${BUSINESS_UNIT}"  # enterpriseco, fiberco, holdco, mediaco
+    Layer: "bronze"   # bronze, silver, gold, serving
+    System: "${SOURCE_SYSTEM}"    # database source system name
+    Table: "${TABLE_NAME}"
+    ManagedBy: "cicd"
+
+default_arguments:
+  "--job-language": "python"
+  "--enable-metrics": "true"
+  "--enable-spark-ui": "true"
+  "--spark-event-logs-path": "s3://aws-glue-assets-${AWS_ACCOUNT_ID}-ap-southeast-3/sparkHistoryLogs/"
+  "--enable-job-insights": "true"
+  "--enable-glue-datacatalog": "true"
+  "--enable-continuous-cloudwatch-log": "true"
+  "--job-bookmark-option": "job-bookmark-enable"
+  "--TempDir": "s3://aws-glue-assets-${AWS_ACCOUNT_ID}-ap-southeast-3/temporary/"
+  "--additional-python-modules": "[]"
+  
+  # S3 Tables Iceberg Configuration
+  "--conf": "spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions --conf spark.sql.defaultCatalog=s3tablescatalog --conf spark.sql.catalog.s3tablescatalog=org.apache.iceberg.spark.SparkCatalog --conf spark.sql.catalog.s3tablescatalog.catalog-impl=software.amazon.s3tables.iceberg.S3TablesCatalog --conf spark.sql.catalog.s3tablescatalog.warehouse=${S3_TABLES_WAREHOUSE}"
+  
+  # Custom job arguments
+  "--environment": "${ENVIRONMENT}"
+  "--database_name": "${DATABASE_NAME}"
+  "--table_name": "${TABLE_NAME}"
+  "--jdbc_connection_name": "${JDBC_CONNECTION_NAME}"   # Change to specific connection name
+
+# S3 Tables JAR dependency
+extra_jars:
+  - "${S3_TABLES_JAR}"  # No need to change
+
+python_modules: []
+extra_files: []

@@ -1,0 +1,39 @@
+# Production Pipeline - Glue Job Deployment
+# This pipeline uses the shared template with PRD-specific configuration
+
+trigger:
+  branches:
+    include:
+      - PRD
+  paths:
+    include:
+      - jobs/*/*/glue_script/**
+
+pr:
+  branches:
+    include:
+      - PRD
+  paths:
+    include:
+      - jobs/*/*/glue_script/**
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: aws-prd-holdco
+
+# Call the shared template with PRD parameters
+stages:
+  - template: templates/glue-deployment-template.yml
+    parameters:
+      environment: 'PRD'
+      branchName: 'PRD'
+      awsServiceConnection: '$(PRD_AWS_SERVICE_CONNECTION)'
+      awsRegion: 'ap-southeast-3'
+      glueS3Bucket: '$(PRD_GLUE_S3_BUCKET)'
+      glueS3Prefix: 'scripts'
+      awsAccountId: '$(PRD_AWS_ACCOUNT_ID)'
+      s3TablesWarehouse: '$(PRD_S3_TABLES_WAREHOUSE)'
+      s3TablesJar: '$(PRD_S3_TABLES_JAR)'
+      pythonVersion: '3.13'

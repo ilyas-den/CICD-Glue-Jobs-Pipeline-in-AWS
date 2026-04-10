@@ -1,0 +1,183 @@
+# Template for Glue Job Deployment
+# This template contains all the deployment logic and accepts environment-specific parameters
+
+parameters:
+  - name: environment
+    type: string
+    displayName: 'Environment name'
+  
+  - name: branchName
+    type: string
+    displayName: 'Branch to trigger from'
+  
+  - name: awsServiceConnection
+    type: string
+    displayName: 'AWS Service Connection name'
+  
+  - name: awsRegion
+    type: string
+    default: 'ap-southeast-3'
+  
+  - name: glueS3Bucket
+    type: string
+    displayName: 'S3 Bucket for Glue scripts'
+  
+  - name: glueS3Prefix
+    type: string
+    default: 'scripts'
+  
+  - name: awsAccountId
+    type: string
+    displayName: 'AWS Account ID'
+  
+  - name: s3TablesWarehouse
+    type: string
+    displayName: 'S3 Tables Warehouse path'
+  
+  - name: s3TablesJar
+    type: string
+    displayName: 'S3 Tables JAR path'
+  
+  - name: pythonVersion
+    type: string
+    default: '3.13'
+
+stages:
+  - stage: DetectChanges
+    displayName: 'Detect Changes'
+    jobs:
+      - job: Detect
+        displayName: 'Detect Changed Jobs'
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: ${{ parameters.pythonVersion }}
+
+          - script: pip install boto3
+            displayName: 'Install boto3'
+
+          - task: AWSShellScript@1
+            name: detectChanges
+            displayName: 'Detect changes (download previous queue from S3)'
+            inputs:
+              awsCredentials: ${{ parameters.awsServiceConnection }}
+              regionName: ${{ parameters.awsRegion }}
+              scriptType: 'inline'
+              inlineScript: |
+                export GLUE_S3_BUCKET="${{ parameters.glueS3Bucket }}"
+                export GLUE_S3_PREFIX="${{ parameters.glueS3Prefix }}"
+                export ENVIRONMENT="${{ parameters.environment }}"
+                python infrastructure/scripts/1_detect_changes.py
+
+          - publish: $(Build.SourcesDirectory)/changed_jobs.json
+            artifact: ChangedJobs
+          
+          - publish: $(Build.SourcesDirectory)/deployment-queue.json
+            artifact: DeploymentQueue
+
+  - stage: SyncToS3
+    displayName: 'Sync to S3'
+    dependsOn: DetectChanges
+    condition: succeeded()
+    jobs:
+      - job: Sync
+        displayName: 'Sync Files to S3'
+        steps:
+          - checkout: self
+
+          - download: current
+            artifact: ChangedJobs
+          
+          - download: current
+            artifact: DeploymentQueue
+
+          - script: |
+              cp $(Pipeline.Workspace)/ChangedJobs/changed_jobs.json .
+              cp $(Pipeline.Workspace)/DeploymentQueue/deployment-queue.json .
+              
+              # Check if there are jobs to process
+              JOB_COUNT=$(cat changed_jobs.json | grep -o '"count":[0-9]*' | grep -o '[0-9]*')
+              echo "Job count: $JOB_COUNT"
+              
+              if [ "$JOB_COUNT" -eq "0" ]; then
+                echo "No jobs to sync, skipping stage"
+                echo "##vso[task.complete result=Skipped;]No jobs to process"
+                exit 0
+              fi
+            displayName: 'Copy artifacts and check job count'
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: ${{ parameters.pythonVersion }}
+
+          - script: pip install boto3
+            displayName: 'Install boto3'
+
+          - task: AWSShellScript@1
+            displayName: 'Sync to S3'
+            inputs:
+              awsCredentials: ${{ parameters.awsServiceConnection }}
+              regionName: ${{ parameters.awsRegion }}
+              scriptType: 'inline'
+              inlineScript: |
+                export GLUE_S3_BUCKET="${{ parameters.glueS3Bucket }}"
+                export GLUE_S3_PREFIX="${{ parameters.glueS3Prefix }}"
+                export ENVIRONMENT="${{ parameters.environment }}"
+                python infrastructure/scripts/2_sync_to_s3.py
+
+          - publish: $(Build.SourcesDirectory)/deployment-queue.json
+            artifact: UpdatedQueue
+            displayName: 'Publish updated queue'
+
+  - stage: DeployJobs
+    displayName: 'Deploy Glue Jobs'
+    dependsOn: SyncToS3
+    condition: succeeded()
+    jobs:
+      - job: Deploy
+        displayName: 'Create/Update Glue Jobs'
+        steps:
+          - checkout: self
+
+          - download: current
+            artifact: ChangedJobs
+          
+          - download: current
+            artifact: UpdatedQueue
+
+          - script: |
+              cp $(Pipeline.Workspace)/ChangedJobs/changed_jobs.json .
+              cp $(Pipeline.Workspace)/UpdatedQueue/deployment-queue.json .
+            displayName: 'Copy artifacts'
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: ${{ parameters.pythonVersion }}
+
+          - script: pip install boto3 pyyaml
+            displayName: 'Install boto3 and pyyaml'
+
+          - task: AWSShellScript@1
+            displayName: 'Deploy Glue jobs'
+            inputs:
+              awsCredentials: ${{ parameters.awsServiceConnection }}
+              regionName: ${{ parameters.awsRegion }}
+              scriptType: 'inline'
+              inlineScript: |
+                export ENVIRONMENT="${{ parameters.environment }}"
+                export AWS_ACCOUNT_ID="${{ parameters.awsAccountId }}"
+                export GLUE_S3_BUCKET="${{ parameters.glueS3Bucket }}"
+                export GLUE_S3_PREFIX="${{ parameters.glueS3Prefix }}"
+                export AWS_REGION="${{ parameters.awsRegion }}"
+                export S3_TABLES_WAREHOUSE="${{ parameters.s3TablesWarehouse }}"
+                export S3_TABLES_JAR="${{ parameters.s3TablesJar }}"
+                python infrastructure/scripts/3_deploy_glue_jobs.py
+            continueOnError: false
+
+          - publish: $(Build.SourcesDirectory)/deployment-queue.json
+            artifact: FinalQueue
+            displayName: 'Publish final queue (only successful jobs removed)'
+            condition: always()

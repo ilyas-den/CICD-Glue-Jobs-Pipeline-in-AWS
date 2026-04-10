@@ -1,0 +1,114 @@
+job_name: "{{ job_name }}"    # aws glue job name
+
+# Source Configuration
+source:
+  system: "{{ source_system }}"  # e.g., salesforce, mysql, redshift, postgresql
+  database: "{{ source_database }}" # e.g., seal, saphanadb, dwh_fm, aira, amspbrim
+  schema: "{{ source_schema }}"
+  table: "{{ source_table }}"
+  
+  # Connection details (if applicable)
+  connection_type: "{{ connection_type }}"  # e.g., jdbc, api, s3
+  connection_name: "{{ connection_name }}"  # e.g., my-jdbc-connection
+  
+  # Extraction settings
+  extraction_type: "{{ extraction_type }}"  # full, incremental, cdc
+  incremental_column: "{{ incremental_column }}"  # For incremental loads
+  primary_keys:
+    - "{{ primary_key_1 }}"
+  
+  # Data quality rules (optional)
+  validation_rules:
+    row_count_threshold: 0
+    null_check_columns: []
+
+# Target Configuration
+target:
+  database: "{{ database_name }}"
+  table: "{{ table_name }}"
+  
+  # Storage format
+  file_format: "parquet"  # parquet, orc, json, csv
+  compression: "snappy"   # snappy, gzip, lzo, uncompressed
+  
+  # Partitioning
+  partition_keys:
+    - "{{ partition_key_1 }}"
+  
+  # Table properties
+  write_mode: "append"  # append, overwrite, upsert
+  enable_scd: false     # Set to true for slowly changing dimensions
+  scd_type: 2           # Type 1,2,3,4
+
+# Schema Definition
+schema:
+  columns:
+    - name: "{{ column_name_1 }}"
+      type: "{{ data_type_1 }}"  # string, int, bigint, double, timestamp, date, boolean
+      description: "{{ column_description_1 }}"
+      nullable: true
+      
+    - name: "{{ column_name_2 }}"
+      type: "{{ data_type_2 }}"
+      description: "{{ column_description_2 }}"
+      nullable: true
+  
+  # Additional audit columns (automatically added)
+  audit_columns:
+    - name: "ingestion_timestamp"
+      type: "timestamp"
+      description: "Timestamp when the record was ingested"
+      
+    - name: "ingestion_date"
+      type: "date"
+      description: "Date when the record was ingested (partition key)"
+      
+    - name: "source_file"
+      type: "string"
+      description: "Source file name or identifier"
+
+# Data Transformation Rules (optional)
+transformations:
+  rename_columns: {}
+    # old_column_name: new_column_name
+  
+  cast_columns: {}
+    # column_name: target_type
+  
+  derived_columns: []
+    # - name: "derived_column_name"
+    #   expression: "SQL expression"
+
+# Schedule Configuration
+schedule:
+  enabled: true
+  cron_expression: "{{ cron_expression }}"  # e.g., "cron(0 2 * * ? *)" for daily at 2 AM UTC
+  timezone: "UTC"
+
+# Monitoring and Alerts
+monitoring:
+  enable_cloudwatch_alarms: true
+  alarm_on_failure: true
+  notification_email: "{{ notification_email }}"
+  
+  # SLA settings
+  expected_runtime_minutes: 30
+  data_freshness_hours: 24
+
+# Metadata
+metadata:
+  owner: "{{ owner }}"
+  team: "{{ team }}"
+  business_domain: "{{ business_domain }}"
+  data_classification: "{{ data_classification }}"  # public, internal, confidential, restricted
+  pii_data: false
+  retention_days: 365
+  documentation_url: "{{ documentation_url }}"
+  
+  # Version control
+  version: "1.0.0"
+  last_updated: "{{ last_updated_date }}"
+  changelog:
+    - version: "1.0.0"
+      date: "{{ creation_date }}"
+      changes: "Initial version"

@@ -1,0 +1,51 @@
+# Development Pipeline - Glue Job Deployment
+# This pipeline uses the shared template with DEV-specific configuration
+#
+# Trigger Behavior:
+# - Auto-trigger: When changes are pushed/merged to DEV branch
+# - Manual trigger: Developers can run this pipeline on any branch (e.g., feature/*)
+#   to test their changes in AWS DEV environment before merging to DEV branch
+#
+# How to test feature branches:
+# 1. Push your feature branch (e.g., feature/*)
+# 2. Go to Azure DevOps > Pipelines > dev-glue-pipeline
+# 3. Click "Run pipeline" > Select your branch > Run
+# 4. Pipeline deploys from your feature branch to AWS DEV
+# 5. If successful, merge to DEV. If not, fix and test again.
+
+trigger:
+  branches:
+    include:
+      - DEV
+  paths:
+    include:
+      - jobs/*/*/glue_script/**
+
+pr:
+  branches:
+    include:
+      - DEV
+  paths:
+    include:
+      - jobs/*/*/glue_script/**
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: aws-dev-holdco
+
+# Call the shared template with DEV parameters
+stages:
+  - template: templates/glue-deployment-template.yml
+    parameters:
+      environment: 'DEV'
+      branchName: 'DEV'
+      awsServiceConnection: '$(DEV_AWS_SERVICE_CONNECTION)'
+      awsRegion: 'ap-southeast-3'
+      glueS3Bucket: '$(DEV_GLUE_S3_BUCKET)'
+      glueS3Prefix: 'scripts'
+      awsAccountId: '$(DEV_AWS_ACCOUNT_ID)'
+      s3TablesWarehouse: '$(DEV_S3_TABLES_WAREHOUSE)'
+      s3TablesJar: '$(DEV_S3_TABLES_JAR)'
+      pythonVersion: '3.13'
